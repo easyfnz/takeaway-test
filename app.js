@@ -83,6 +83,8 @@
   var menuList = document.getElementById("menu-list");
   var catList = document.getElementById("cat-list");
   var searchIndex = [];
+  var catalogue = {};   // every orderable choice, by key
+  var slots = [];       // the add / quantity controls on each dish
 
   SITE.menu.forEach(function (cat) {
     var headingId = "cat-" + cat.id;
@@ -104,6 +106,18 @@
           return el("span", { class: "size-price" }, [p.label, el("b", { text: money(p.price) })]);
         })));
       }
+      var options = item.prices
+        ? item.prices.map(function (p) { return { key: item.no + "|" + p.label, size: p.label, price: p.price }; })
+        : [{ key: item.no + "|", size: "", price: item.price }];
+      var actions = el("span", { class: "item-actions" });
+      options.forEach(function (o) {
+        var entry = { key: o.key, no: item.no, name: item.name, size: o.size, price: o.price };
+        catalogue[o.key] = entry;
+        var slot = el("span", { class: "order-slot", "data-key": o.key });
+        actions.appendChild(slot);
+        slots.push(slot);
+      });
+      li.appendChild(actions);
       if (item.includes) {
         li.appendChild(el("ul", { class: "includes", "aria-label": "Includes" },
           item.includes.map(function (x) { return el("li", { text: x }); })));
@@ -156,6 +170,135 @@
     if (!ticking) { ticking = true; requestAnimationFrame(updateCurrent); }
   }, { passive: true });
   updateCurrent();
+
+  /* ---------- Order list ----------
+     A simple list to help customers phone or bring in their order.
+     It is saved only on the customer's own device. There is no payment. */
+  var STORE = "peking-order-v1";
+  var order = {};
+  try { order = JSON.parse(localStorage.getItem(STORE)) || {}; } catch (e) { order = {}; }
+  Object.keys(order).forEach(function (k) { if (!catalogue[k] || !(order[k] > 0)) delete order[k]; });
+
+  var bar = document.getElementById("order-bar");
+  var barCount = document.getElementById("order-bar-count");
+  var barTotal = document.getElementById("order-bar-total");
+  var dialog = document.getElementById("order-dialog");
+  var listEl = document.getElementById("order-lines");
+  var totalEl = document.getElementById("order-total");
+  var emptyEl = document.getElementById("order-empty");
+  var filledEl = document.getElementById("order-filled");
+  var live = document.getElementById("order-live");
+
+  function pence(p) { return Math.round(parseFloat(p) * 100); }
+  function fmt(pn) { return "£" + (pn / 100).toFixed(2); }
+  function label(e) { return e.name + (e.size ? " (" + e.size + ")" : ""); }
+  function save() { try { localStorage.setItem(STORE, JSON.stringify(order)); } catch (e) {} }
+  function totals() {
+    var n = 0, t = 0;
+    Object.keys(order).forEach(function (k) { n += order[k]; t += order[k] * pence(catalogue[k].price); });
+    return { count: n, total: t };
+  }
+
+  function renderSlot(slot) {
+    var key = slot.getAttribute("data-key"), e = catalogue[key], q = order[key] || 0;
+    slot.textContent = "";
+    var what = label(e);
+    if (!q) {
+      slot.appendChild(el("button", { type: "button", class: "add-btn", "data-act": "add", "aria-label": "Add " + what + " to your list" },
+        ["+ Add" + (e.size ? " " + e.size : "")]));
+    } else {
+      slot.appendChild(el("span", { class: "stepper", role: "group", "aria-label": what + " quantity" }, [
+        el("button", { type: "button", "data-act": "dec", "aria-label": "Remove one " + what }, ["−"]),
+        el("span", { class: "qty", text: (e.size ? e.size + " × " : "× ") + q }),
+        el("button", { type: "button", "data-act": "add", "aria-label": "Add another " + what }, ["+"])
+      ]));
+    }
+  }
+
+  function renderList() {
+    var keys = Object.keys(order).sort(function (a, b) {
+      var na = parseInt(catalogue[a].no, 10), nb = parseInt(catalogue[b].no, 10);
+      if (isNaN(na)) na = 1000; if (isNaN(nb)) nb = 1000;
+      return na - nb || a.localeCompare(b);
+    });
+    listEl.textContent = "";
+    keys.forEach(function (k) {
+      var e = catalogue[k], q = order[k];
+      listEl.appendChild(el("li", { class: "order-line" }, [
+        el("span", { class: "ol-no", text: e.no }),
+        el("span", { class: "ol-name", text: label(e) }),
+        el("span", { class: "stepper small order-slot", "data-key": k, role: "group", "aria-label": label(e) + " quantity" }, [
+          el("button", { type: "button", "data-act": "dec", "aria-label": "Remove one " + label(e) }, ["−"]),
+          el("span", { class: "qty", text: String(q) }),
+          el("button", { type: "button", "data-act": "add", "aria-label": "Add another " + label(e) }, ["+"])
+        ]),
+        el("span", { class: "ol-price", text: fmt(q * pence(e.price)) })
+      ]));
+    });
+    var t = totals();
+    totalEl.textContent = fmt(t.total);
+    emptyEl.hidden = t.count > 0;
+    filledEl.hidden = t.count === 0;
+  }
+
+  function render(changedKey) {
+    slots.forEach(function (s) { if (!changedKey || s.getAttribute("data-key") === changedKey) renderSlot(s); });
+    var t = totals();
+    bar.hidden = t.count === 0;
+    document.body.classList.toggle("has-order", t.count > 0);
+    barCount.textContent = t.count + (t.count === 1 ? " item" : " items");
+    barTotal.textContent = fmt(t.total);
+    if (dialog.open) renderList();
+  }
+
+  function change(key, delta) {
+    var q = (order[key] || 0) + delta;
+    if (q > 0) order[key] = Math.min(q, 99); else delete order[key];
+    save();
+    render(key);
+    var e = catalogue[key], t = totals();
+    live.textContent = (q > 0 ? label(e) + ": " + order[key] + ". " : label(e) + " removed. ") + "List total " + fmt(t.total) + ".";
+  }
+
+  document.addEventListener("click", function (ev) {
+    var btn = ev.target.closest("[data-act]");
+    if (!btn) return;
+    var slot = btn.closest("[data-key]");
+    if (!slot) return;
+    var key = slot.getAttribute("data-key");
+    var act = btn.getAttribute("data-act");
+    var wasInSlot = !btn.closest("#order-dialog");
+    change(key, act === "add" ? 1 : -1);
+    // keep keyboard focus on the same control after it is redrawn
+    var again = (wasInSlot ? slots.filter(function (s) { return s.getAttribute("data-key") === key; })[0]
+      : listEl.querySelector('[data-key="' + key + '"]'));
+    if (again) {
+      var target = again.querySelector('[data-act="' + act + '"]') || again.querySelector("[data-act]");
+      if (target) target.focus();
+      else if (!wasInSlot) document.getElementById("order-close").focus();
+    }
+  });
+
+  document.getElementById("order-open").addEventListener("click", function () {
+    renderList();
+    if (dialog.showModal) dialog.showModal(); else dialog.setAttribute("open", "");
+  });
+  document.getElementById("order-close").addEventListener("click", function () { dialog.close(); });
+  dialog.addEventListener("click", function (ev) { if (ev.target === dialog) dialog.close(); });
+  document.getElementById("order-clear").addEventListener("click", function () {
+    order = {}; save(); render(); renderList();
+    live.textContent = "Your list is now empty.";
+    document.getElementById("order-close").focus();
+  });
+  document.getElementById("order-copy").addEventListener("click", function () {
+    var lines = Object.keys(order).map(function (k) { var e = catalogue[k]; return order[k] + " × No. " + e.no + " " + label(e); });
+    var text = lines.join("\n") + "\nTotal: " + fmt(totals().total);
+    var btn = this;
+    function done(ok) { btn.textContent = ok ? "Copied" : "Couldn't copy"; setTimeout(function () { btn.textContent = "Copy list"; }, 2000); }
+    if (navigator.clipboard) navigator.clipboard.writeText(text).then(function () { done(true); }, function () { done(false); });
+    else done(false);
+  });
+  render();
 
   /* Search */
   var search = document.getElementById("menu-search");

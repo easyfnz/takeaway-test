@@ -167,5 +167,31 @@
       </nav>
     </div>
   </footer>
+  <!-- ORDER LIST: a list to help customers order. Saved only on their own device. No payment. -->
+  <div id="order-bar" class="order-bar" hidden>
+    <div class="wrap order-bar-inner">
+      <p class="order-bar-text"><strong>Your list:</strong> <span id="order-bar-count">0 items</span> · <span id="order-bar-total">£0.00</span></p>
+      <button id="order-open" type="button" class="btn btn-primary" aria-haspopup="dialog">View list</button>
+    </div>
+  </div>
+  <p id="order-live" class="visually-hidden" aria-live="polite"></p>
+
+  <dialog id="order-dialog" class="order-dialog" aria-labelledby="order-title">
+    <div class="od-head">
+      <h2 id="order-title">Your list</h2>
+      <button id="order-close" type="button" class="icon-btn" aria-label="Close your list">&times;</button>
+    </div>
+    <div id="order-empty"><p class="muted">Your list is empty. Tap <strong>+ Add</strong> on any dish to start.</p></div>
+    <div id="order-filled" hidden>
+      <ul id="order-lines" class="order-lines"></ul>
+      <p class="od-total"><span>Total</span> <strong id="order-total">£0.00</strong></p>
+      <p class="small muted">This list is to help you order. It isn't sent to us and there's nothing to pay online. Read out the dish numbers when you call, or show this screen in the shop.</p>
+      <div class="od-actions">
+        <a class="btn btn-primary btn-lg" data-site="phone-link" href="tel:+442086586339">Call <span data-site="phone">020 8658 6339</span></a>
+        <button id="order-copy" type="button" class="btn btn-secondary">Copy list</button>
+        <button id="order-clear" type="button" class="link-btn">Clear list</button>
+      </div>
+    </div>
+  </dialog>
 </body>
 </html>
